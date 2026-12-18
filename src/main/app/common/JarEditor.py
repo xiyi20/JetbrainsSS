@@ -17,9 +17,19 @@ class JarEditor(QObject):
         self.version = version
         # 任务列表: [(jarPath, [logo 基础名, ...]), ...], 同一版本可含多个 jar
         self.tasks = []
-        for jarMap in self.IDE.value[version]:
-            for jarRel, names in jarMap.items():
-                self.tasks.append((f"{baseDir}{jarRel}", names))
+        if version in self.IDE.value:
+            for jarMap in self.IDE.value[version]:
+                for jarRel, names in jarMap.items():
+                    self.tasks.append((f"{baseDir}{jarRel}", names))
+        # 额外发现 lib 下遗留的备份: IDE 升级后版本不再受支持时, 旧版补丁仍需可还原
+        libDir = f"{baseDir}/lib"
+        if os.path.isdir(libDir):
+            known = {jarPath for jarPath, _ in self.tasks}
+            for name in os.listdir(libDir):
+                if name.endswith(".jar.bak"):
+                    jarPath = f"{libDir}/{name[:-4]}"
+                    if jarPath not in known:
+                        self.tasks.append((jarPath, []))
         self.cachePath = f"C:/Users/{os.getlogin()}/AppData/Local/JetBrains/"
         self.progress = progress
         self.parent = parent

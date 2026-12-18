@@ -1,8 +1,10 @@
 from enum import Enum
+import os
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QWidget, QHBoxLayout, QVBoxLayout, QFrame, QSizePolicy
-from qfluentwidgets import BodyLabel, CaptionLabel, PrimaryPushButton, PushButton, ProgressBar, qconfig
+from qfluentwidgets import BodyLabel, CaptionLabel, PrimaryPushButton, PushButton, ProgressBar, qconfig, \
+    InfoBar, InfoBarPosition
 
 from src.main.app.common.JarEditor import JarEditor
 from src.main.app.common.AppTheme import separatorStyle
@@ -23,7 +25,8 @@ class OptionWidget(QWidget):
         self.pathTool = pathTool
         self.patchEnabled = version in self.IDE.value
         self.jarEditor = None
-        if baseDir and self.patchEnabled:
+        # 只要目录有效就创建: 版本暂不支持时仍需保留[还原]能力(升级前打过的补丁要能撤)
+        if baseDir:
             self.jarEditor = JarEditor(self.IDE, baseDir, version, self.progressBar, self.parent)
         self.layout = QVBoxLayout(self)
         self.layout.setSpacing(8)
@@ -92,16 +95,14 @@ class OptionWidget(QWidget):
         self.layout.addLayout(self.centerLayout)
 
         self.bottomLayout = QHBoxLayout()
-        self.modButton = PrimaryPushButton("开始修补", self)
-        self.modButton.setEnabled(False)
-        self.modButton.clicked.connect(
-            lambda: self.jarEditor.edit([self.modButton, self.restoreButton],
-                                        [self.splashPath.text(), self.splashPath2x.text()])
-        )
+        self.modButton = PressButton("开始修补", self)
+        # 不支持修补时保持可点: 禁用按钮收不到点击, 无法给出引导提示
+        self.modButton.setEnabled(not self.patchEnabled)
+        self.modButton.clicked.connect(self._onModClicked)
+        # 长按: 版本不匹配时用最近的受支持版本配置强制修补
+        self.modButton.pressed.connect(self._onForceModClicked)
         self.restoreButton = PushButton("还原", self)
-        self.restoreButton.clicked.connect(
-            lambda: self.jarEditor.restore(True, True, [self.modButton, self.restoreButton])
-        )
+        self.restoreButton.clicked.connect(self._onRestoreClicked)
         self.bottomLayout.addStretch(1)
         self.bottomLayout.addWidget(self.restoreButton)
         self.bottomLayout.addWidget(self.modButton)
@@ -120,24 +121,78 @@ class OptionWidget(QWidget):
         self.loadConfig()
 
     def selectSplash(self, splash: str, targetLabel: FLineEdit, checkLabel: FLineEdit, button: PrimaryPushButton):
-        if not self.patchEnabled:
+        # 版本暂不支持时仍允许选择文件(绑定无害), 但不传按钮, 避免点亮无 jarEditor 的修补入口
+        self.pathTool.getSplashPath(self.IDE.name, splash, targetLabel, checkLabel,
+                                    button if self.patchEnabled else None)
+
+    def _patchHint(self):
+        InfoBar.warning(
+            title="当前版本暂不支持修补",
+            content="可右键版本徽章快速扫描适配, 或长按[开始修补]用最近版本配置强制修补",
+            orient=Qt.AlignmentFlag.AlignHCenter,
+            isClosable=True,
+            position=InfoBarPosition.TOP,
+            duration=3000,
+            parent=self.parent,
+        )
+
+    def _onForceModClicked(self):
+        """长按[开始修补]: 版本不匹配时取数值最近的受支持版本 jar 配置强制修补。"""
+        if self.patchEnabled:
             return
-        self.pathTool.getSplashPath(self.IDE.name, splash, targetLabel, checkLabel, button)
+        baseDir = self.config[self.IDE.name]["path"]
+        version = self.config[self.IDE.name]["version"][:4]
+        if not baseDir or not version or not (self.splashPath.text() and self.splashPath2x.text()):
+            self._patchHint()
+            return
+        nearest = min(self.IDE.value.keys(), key=lambda v: abs(int(v) - int(version)))
+        editor = JarEditor(self.IDE, baseDir, nearest, self.progressBar, self.parent)
+        missing = [jar for jar, _ in editor.tasks if not os.path.isfile(jar)]
+        if missing:
+            InfoBar.error(
+                title=f"强制修补失败",
+                content=f"最近版本 v{nearest} 所需 jar 不存在:\n" + "\n".join(missing),
+                orient=Qt.AlignmentFlag.AlignHCenter,
+                isClosable=True,
+                position=InfoBarPosition.TOP,
+                duration=4500,
+                parent=self.parent,
+            )
+            return
+        self.jarEditor = editor
+        editor.edit([self.modButton, self.restoreButton],
+                    [self.splashPath.text(), self.splashPath2x.text()])
+
+    def _onModClicked(self):
+        # edit 依赖版本 jar 映射, 仅受支持版本可修补
+        if not self.patchEnabled or self.jarEditor is None:
+            self._patchHint()
+            return
+        self.jarEditor.edit([self.modButton, self.restoreButton],
+                            [self.splashPath.text(), self.splashPath2x.text()])
+
+    def _onRestoreClicked(self):
+        if self.jarEditor is None:
+            self._patchHint()
+            return
+        self.jarEditor.restore(True, True, [self.modButton, self.restoreButton])
 
     def setPatchEnabled(self, enabled: bool):
-        """版本不支持修补时禁用[开始修补]与[还原](无 jarEditor 可操作)。"""
+        """版本不支持修补时按钮保持可点, 点击转为弹出引导提示(禁用按钮收不到点击)。"""
         self.patchEnabled = enabled
+        self.restoreButton.setEnabled(True)
         if enabled:
-            self.restoreButton.setEnabled(True)
             self.modButton.setEnabled(bool(self.splashPath.text() and self.splashPath2x.text()))
         else:
-            self.modButton.setEnabled(False)
-            self.restoreButton.setEnabled(False)
+            self.modButton.setEnabled(True)
 
     def checkPath(self, splashPath: FLineEdit, checkPath: FLineEdit, splashName: str, path: str,
                   button: PrimaryPushButton):
+        # 锁定与版本支持解耦: 不支持时仍校验并锁定, 只是传 None 不点亮修补入口
         if not self.patchEnabled:
-            self.modButton.setEnabled(False)
+            if path:
+                self.pathTool.checkSplashPath(self.IDE.name, splashPath, checkPath, splashName, path, None)
+            return
         elif self.splashPath2x.text():
             self.pathTool.checkSplashPath(self.IDE.name, splashPath, checkPath, splashName, path, button)
         else:

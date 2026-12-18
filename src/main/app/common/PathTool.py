@@ -97,10 +97,14 @@ class PathTool:
         else:
             ideVersion.setStyleSheet(unsupportedBadgeStyle())
             panel.setPatchEnabled(False)
+            # 版本不支持仍要建编辑器: 升级前打过的补丁(遗留 .bak)仍需可还原
+            panel.initJarEditor(folder, version)
             if not silent:
                 InfoBar.warning(
                     title=folder,
-                    content=f"已绑定{ide}安装目录, 但版本 v{version} 暂不支持\n您可通过右键版本徽章对该版本进行快速扫描",
+                    content=(f"已绑定{ide}安装目录, 但版本 v{version} 暂不支持\n您可通过右键版本徽章对该版本进行快速扫描"
+                             if not supported else
+                             f"已绑定{ide}安装目录, 但版本 v{version} 配置的 jar 未找到\n请核对 JarPath 中的相对路径"),
                     orient=Qt.AlignmentFlag.AlignHCenter,
                     isClosable=True,
                     position=InfoBarPosition.TOP,
@@ -135,7 +139,7 @@ class PathTool:
                 targetLabel.setText(splashPath)
                 targetLabel.setEnabled(False)
                 RwConfig().wConfig("IDE", ide, splash, splashPath)
-                if checkLabel.text(): button.setEnabled(True)
+                if button and checkLabel.text(): button.setEnabled(True)
                 # todo 输入框删除内容后需要禁用按钮
                 return True
             else:

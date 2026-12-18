@@ -9,10 +9,17 @@ class JarPath(Enum):
         '262': [
             {"/lib/intellij.idea.ultimate.customization.jar": ["idea_logo", "idea_logo_subscription"]}
         ],
+        '263': [
+            {"/lib/intellij.idea.ultimate.customization.jar": ["idea_logo", "idea_logo_subscription"]}
+        ],
     }
     PyCharm = {
         '253': [{"/lib/product-backend.jar": ["pycharm_logo"]}],
         '262': [
+            {"/lib/intellij.pycharm.community.jar": ["pycharm_core_logo"]},
+            {"/lib/intellij.pycharm.pro.jar": ["pycharm_logo"]}
+        ],
+        '263': [
             {"/lib/intellij.pycharm.community.jar": ["pycharm_core_logo"]},
             {"/lib/intellij.pycharm.pro.jar": ["pycharm_logo"]}
         ],
